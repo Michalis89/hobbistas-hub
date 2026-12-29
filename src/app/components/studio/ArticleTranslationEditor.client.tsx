@@ -1,12 +1,11 @@
 'use client';
 
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import dynamic from 'next/dynamic';
 import type { JSONContent } from '@tiptap/core';
 import { Check, Loader2, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
 import { ErrorAlert } from '@/components/ui/alert';
 import {
   ARTICLE_LOCALE_LABELS,
@@ -15,7 +14,8 @@ import {
   type ArticleSeoFields,
 } from '@/lib/articles/locales';
 import type { ArticleCategory } from '@/types/database';
-import SeoPreview from './SeoPreview';
+import ArticleHeadingFields from './ArticleHeadingFields';
+import SearchEngineFields from './SearchEngineFields';
 
 const RichTextEditor = dynamic(() => import('@/app/components/editor/RichTextEditor.client'), {
   ssr: false,
@@ -73,6 +73,12 @@ type ArticleTranslationEditorProps = {
   readonly basePath: string;
   /** False while another language's tab is showing; the panel stays mounted. */
   readonly active?: boolean;
+  /**
+   * Where to render the search engine fields. The composer passes its sidebar
+   * slot so every language keeps them in the same place; null while that slot
+   * is not mounted. Left out, they render inline below the body.
+   */
+  readonly seoContainer?: HTMLElement | null;
   readonly onStateChange?: (state: TranslationPanelState) => void;
 };
 
@@ -97,7 +103,17 @@ const ArticleTranslationEditor = forwardRef<
   ArticleTranslationEditorHandle,
   ArticleTranslationEditorProps
 >(function ArticleTranslationEditor(
-  { articleId, locale, mediaCategory, source, slug, basePath, active = true, onStateChange },
+  {
+    articleId,
+    locale,
+    mediaCategory,
+    source,
+    slug,
+    basePath,
+    active = true,
+    seoContainer,
+    onStateChange,
+  },
   ref,
 ) {
   const [draft, setDraft] = useState<TranslationDraft>(EMPTY_DRAFT);
@@ -374,6 +390,34 @@ const ArticleTranslationEditor = forwardRef<
     locale,
   );
 
+  const seoFields = (
+    <div className="space-y-2">
+      <SearchEngineFields
+        idPrefix={`translation-${locale}`}
+        metaTitle={draft.metaTitle}
+        metaDescription={draft.metaDescription}
+        onChange={update}
+        titlePlaceholder={draft.title || source.title || 'Defaults to the title'}
+        descriptionPlaceholder={
+          draft.description || source.description || 'Defaults to the standfirst'
+        }
+        seo={seo}
+        slug={slug}
+        basePath={basePath}
+        locale={locale}
+      />
+      <p className="text-xs text-muted-foreground">
+        Empty fields use this version&apos;s title and standfirst first, then the English ones.
+      </p>
+      {draft.title.trim() === '' ? (
+        <p className="text-xs text-muted-foreground">
+          Until it has a title, this version is not saved or published and its URL shows the source
+          language.
+        </p>
+      ) : null}
+    </div>
+  );
+
   return (
     <section
       className="space-y-4"
@@ -390,29 +434,16 @@ const ArticleTranslationEditor = forwardRef<
         </div>
       ) : (
         <>
-          <Input
-            label="Title"
-            value={draft.title}
-            onChange={event => update({ title: event.target.value })}
-            placeholder={`Title in ${ARTICLE_LOCALE_LABELS[locale]}`}
+          <ArticleHeadingFields
+            title={draft.title}
+            description={draft.description}
+            onTitleChange={title => update({ title })}
+            onDescriptionChange={description => update({ description })}
+            titleLabel="Title"
+            descriptionLabel="Standfirst"
+            titlePlaceholder={`Title in ${ARTICLE_LOCALE_LABELS[locale]}`}
             lang={locale}
-            spellCheck
           />
-
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium text-foreground" htmlFor="translation-desc">
-              Standfirst
-            </label>
-            <Textarea
-              id="translation-desc"
-              value={draft.description}
-              onChange={event => update({ description: event.target.value })}
-              placeholder="Shown in cards and search results"
-              lang={locale}
-              spellCheck
-              rows={2}
-            />
-          </div>
 
           <div
             onKeyDownCapture={markEditorTouched}
@@ -422,39 +453,20 @@ const ArticleTranslationEditor = forwardRef<
           >
             <RichTextEditor
               key={editorKey}
-              label="Body"
+              ariaLabel="Body"
               value={editorContent}
-              placeholder={`Write the ${ARTICLE_LOCALE_LABELS[locale]} version...`}
+              placeholder="Tell the story, or press / to insert a block..."
               mediaCategory={mediaCategory}
               onChange={html => updateBody({ contentHtml: html })}
               onChangeJson={json => updateBody({ contentRich: json })}
             />
           </div>
 
-          <div className="grid gap-4 md:grid-cols-2">
-            <Input
-              label="Meta title"
-              value={draft.metaTitle}
-              onChange={event => update({ metaTitle: event.target.value })}
-              placeholder="Defaults to the title above"
-              lang={locale}
-            />
-            <Input
-              label="Meta description"
-              value={draft.metaDescription}
-              onChange={event => update({ metaDescription: event.target.value })}
-              placeholder="Defaults to the standfirst above"
-              lang={locale}
-            />
-          </div>
-
-          <SeoPreview seo={seo} slug={slug} basePath={basePath} locale={locale} />
-          {draft.title.trim() === '' ? (
-            <p className="text-xs text-muted-foreground">
-              Until it has a title, this version is not saved or published and its URL shows the
-              source language.
-            </p>
-          ) : null}
+          {seoContainer === undefined
+            ? seoFields
+            : seoContainer
+              ? createPortal(seoFields, seoContainer)
+              : null}
 
           <div className="flex flex-wrap items-center gap-2">
             {savedAt && !isDirty ? (
@@ -480,8 +492,7 @@ const ArticleTranslationEditor = forwardRef<
           </div>
 
           <p className="text-xs text-muted-foreground">
-            Not autosaved: this version is saved only by Save draft and Publish. Empty meta fields
-            use this version&apos;s title and standfirst first, then the English ones.
+            Not autosaved: this version is saved only by Save draft and Publish.
           </p>
         </>
       )}

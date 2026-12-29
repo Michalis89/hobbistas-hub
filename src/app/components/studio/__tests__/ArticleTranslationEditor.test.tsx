@@ -14,11 +14,11 @@ import ArticleTranslationEditor, {
 function FakeRichTextEditor({
   value,
   onChange,
-  label,
+  ariaLabel,
 }: {
   value: string;
   onChange?: (html: string) => void;
-  label: string;
+  ariaLabel: string;
 }) {
   useEffect(() => {
     if (value) {
@@ -29,7 +29,7 @@ function FakeRichTextEditor({
   }, []);
   return (
     <textarea
-      aria-label={label}
+      aria-label={ariaLabel}
       defaultValue={value}
       onChange={event => onChange?.(event.target.value)}
     />

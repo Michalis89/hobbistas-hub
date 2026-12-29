@@ -20,6 +20,9 @@ import { CONTENT_PUBLISHED_EVENT } from '@/app/constants/contentEvents';
 import type { ContentPublishedEventDetail } from '@/app/constants/contentEvents';
 import { slugify } from '@/utils/slugify';
 import ComposerSidebar from './ComposerSidebar.client';
+import ArticleHeadingFields from './ArticleHeadingFields';
+import SearchEngineFields from './SearchEngineFields';
+import { ARTICLE_LOCALE_LABELS, resolveArticleSeo } from '@/lib/articles/locales';
 import RevisionHistory, { type RestoredRevision } from './RevisionHistory.client';
 import ArticleTranslationEditor, {
   type ArticleTranslationEditorHandle,
@@ -33,6 +36,9 @@ import {
   type CreatedArticle,
 } from './useArticleDraft';
 import { saveArticleLanguages } from '@/lib/articles/saveArticleLanguages';
+
+/** Height of the fixed site navbar (`h-16` in Navbar.tsx). */
+const SITE_NAVBAR_HEIGHT = '4rem';
 
 const RichTextEditor = dynamic(() => import('@/app/components/editor/RichTextEditor.client'), {
   ssr: false,
@@ -113,6 +119,10 @@ export default function ArticleComposer({
   });
   const [languageError, setLanguageError] = useState<string | null>(null);
   const [isSavingAll, setIsSavingAll] = useState(false);
+  // Where the Greek tab renders its search engine fields: the sidebar, in the
+  // same place as the English ones. State rather than a ref so the Greek panel
+  // re-renders once the element exists.
+  const [greekSeoSlot, setGreekSeoSlot] = useState<HTMLDivElement | null>(null);
 
   const handleCreated = useCallback((id: number, created: CreatedArticle) => {
     // The slug is fixed at creation; the previews and links use the stored one.
@@ -156,6 +166,23 @@ export default function ArticleComposer({
   const [editorKey, setEditorKey] = useState(0);
   const latestHtmlRef = useRef(initialDraft.contentHtml);
   const [isPublishing, setIsPublishing] = useState(false);
+  // The editor toolbars stick just below this composer's header, which itself
+  // sticks below the site navbar. The header wraps onto two lines on narrow
+  // screens, so its height is measured rather than assumed.
+  const headerRef = useRef<HTMLElement>(null);
+  const [headerHeight, setHeaderHeight] = useState(0);
+
+  useEffect(() => {
+    const header = headerRef.current;
+    if (!header || typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+    const observer = new ResizeObserver(([entry]) => {
+      setHeaderHeight(Math.round(entry.borderBoxSize?.[0]?.blockSize ?? header.offsetHeight));
+    });
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, []);
   const [copiedPreview, setCopiedPreview] = useState(false);
 
   const copyPreviewLink = useCallback(async () => {
@@ -294,8 +321,20 @@ export default function ArticleComposer({
   );
 
   return (
-    <div className="pb-20">
-      <header className="sticky top-0 z-30 -mx-4 mb-8 border-b border-border bg-background/85 px-4 py-3 backdrop-blur">
+    <div
+      className="pb-20"
+      style={
+        {
+          '--editor-toolbar-top': `calc(${SITE_NAVBAR_HEIGHT} + ${headerHeight}px)`,
+        } as React.CSSProperties
+      }
+    >
+      {/* Below the fixed site navbar; at top-0 it slid behind it on scroll,
+          taking Save draft and Publish out of reach. */}
+      <header
+        ref={headerRef}
+        className="sticky top-16 z-30 -mx-4 mb-8 border-b border-border bg-background/85 px-4 py-3 backdrop-blur"
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <Button variant="ghost" size="sm" asChild>
@@ -419,35 +458,21 @@ export default function ArticleComposer({
             lang="en"
             className="space-y-4"
           >
-            {/*
-            Deliberately not the shared Input/Textarea primitives: those are form
-            controls and bring a border, a focus ring and a min-height. Here the
-            title and standfirst should read as the article itself, so they are
-            plain elements carrying the reading typography.
-          */}
-            <div className="focus-within:bg-surface-hover/30 hover:bg-surface-hover/25 -mx-3 rounded-xl px-3 py-2 transition-colors">
-              <input
-                value={draft.title}
-                onChange={event => update({ title: event.target.value })}
-                placeholder="Title"
-                aria-label="Article title"
-                className="w-full border-0 bg-transparent p-0 text-[clamp(1.9rem,1.2rem+2.2vw,3.25rem)] font-semibold leading-[1.12] tracking-[-0.024em] text-foreground/95 outline-none placeholder:text-muted-foreground/40 focus:outline-none focus:ring-0"
-              />
-
-              <textarea
-                value={draft.description}
-                onChange={event => update({ description: event.target.value })}
-                placeholder="Add a short standfirst - shown in cards and search results"
-                aria-label="Article description"
-                rows={2}
-                className="mt-3 w-full resize-none border-0 bg-transparent p-0 text-[1.06rem] leading-8 text-foreground/70 outline-none placeholder:text-muted-foreground/40 focus:outline-none focus:ring-0"
-              />
-            </div>
+            <ArticleHeadingFields
+              title={draft.title}
+              description={draft.description}
+              onTitleChange={title => update({ title })}
+              onDescriptionChange={description => update({ description })}
+              titleLabel="Article title"
+              descriptionLabel="Article description"
+              lang="en"
+            />
 
             <RichTextEditor
               key={editorKey}
               value={editorContent}
               placeholder="Tell the story, or press / to insert a block..."
+              ariaLabel="English body"
               mediaCategory={draft.category}
               onChange={html => {
                 latestHtmlRef.current = html;
@@ -479,6 +504,7 @@ export default function ArticleComposer({
               slug={previewSlug}
               basePath={basePath}
               active={language === 'el'}
+              seoContainer={greekSeoSlot}
               onStateChange={setGreek}
             />
           </div>
@@ -490,6 +516,36 @@ export default function ArticleComposer({
             onChange={update}
             canWriteArticles={canWriteArticles}
             canWriteReviews={canWriteReviews}
+            searchEnginesLanguage={ARTICLE_LOCALE_LABELS[language]}
+            searchEngines={
+              <>
+                <div hidden={language !== 'en'}>
+                  <SearchEngineFields
+                    idPrefix="composer-en"
+                    metaTitle={draft.metaTitle}
+                    metaDescription={draft.metaDescription}
+                    onChange={update}
+                    titlePlaceholder={draft.title || 'Defaults to the title'}
+                    descriptionPlaceholder={draft.description || 'Defaults to the standfirst'}
+                    seo={resolveArticleSeo(
+                      {
+                        title: draft.title,
+                        description: draft.description,
+                        meta_title: draft.metaTitle,
+                        meta_description: draft.metaDescription,
+                      },
+                      null,
+                      'en',
+                    )}
+                    slug={previewSlug}
+                    basePath={basePath}
+                    locale="en"
+                  />
+                </div>
+                {/* The Greek panel portals its own fields in here. */}
+                <div hidden={language !== 'el'} ref={setGreekSeoSlot} />
+              </>
+            }
           />
           <RevisionHistory articleId={articleId} onRestore={handleRestore} />
         </div>

@@ -1,5 +1,5 @@
 import 'whatwg-fetch';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import ArticleComposer from '../ArticleComposer.client';
 import { emptyDraft, type ComposerDraft } from '../useArticleDraft';
 
@@ -7,15 +7,15 @@ import { emptyDraft, type ComposerDraft } from '../useArticleDraft';
 function FakeRichTextEditor({
   value,
   onChange,
-  label,
+  ariaLabel,
 }: {
   value: string;
   onChange?: (html: string) => void;
-  label?: string;
+  ariaLabel: string;
 }) {
   return (
     <textarea
-      aria-label={label ?? 'English body'}
+      aria-label={ariaLabel}
       defaultValue={value}
       onChange={event => onChange?.(event.target.value)}
     />
@@ -23,7 +23,14 @@ function FakeRichTextEditor({
 }
 
 jest.mock('next/dynamic', () => () => FakeRichTextEditor);
-jest.mock('../ComposerSidebar.client', () => () => null);
+// Only the search engines slot is kept: the Greek tab portals its fields there.
+jest.mock(
+  '../ComposerSidebar.client',
+  () =>
+    function SidebarSlot({ searchEngines }: { searchEngines: React.ReactNode }) {
+      return <div data-testid="sidebar">{searchEngines}</div>;
+    },
+);
 jest.mock('../RevisionHistory.client', () => () => null);
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
@@ -127,6 +134,20 @@ describe('ArticleComposer: both languages from the start', () => {
     fireEvent.click(greekTab());
     expect(greekTab()).toHaveAttribute('aria-selected', 'true');
     expect(greekTitle()).toBeVisible();
+  });
+
+  it('shows the search engine fields of the active language in the sidebar', () => {
+    mockApi();
+    renderComposer({ title: 'Kratos' });
+    const sidebar = screen.getByTestId('sidebar');
+    const english = within(sidebar).getByText(/\/articles\/kratos$/);
+    expect(english).toBeVisible();
+
+    fireEvent.click(greekTab());
+    fireEvent.change(greekTitle(), { target: { value: 'Ο νέος Kratos' } });
+    expect(english).not.toBeVisible();
+    expect(within(sidebar).getByText(/\/articles\/kratos\?lang=el$/)).toBeVisible();
+    expect(within(sidebar).getByText('Ο νέος Kratos', { selector: 'p' })).toBeVisible();
   });
 
   it('keeps unsaved text in both languages while switching tabs', () => {
