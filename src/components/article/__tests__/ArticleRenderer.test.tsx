@@ -171,6 +171,33 @@ describe('ArticleRenderer', () => {
       expect(container.querySelector('figcaption')).toHaveTextContent('Kratos looks tired');
     });
 
+    it.each(['small', 'medium'])('keeps the narrower %s size', align => {
+      const { container } = renderDoc(
+        doc({ type: 'figure', attrs: { src: 'https://cdn.example.com/a.png', align } }),
+      );
+      expect(container.querySelector('figure')).toHaveAttribute('data-align', align);
+    });
+
+    it('floats a small figure to the side for text wrapping', () => {
+      const { container } = renderDoc(
+        doc({
+          type: 'figure',
+          attrs: { src: 'https://cdn.example.com/a.png', align: 'small', position: 'right' },
+        }),
+      );
+      expect(container.querySelector('figure')).toHaveAttribute('data-position', 'right');
+    });
+
+    it('never floats a figure too wide for text beside it', () => {
+      const { container } = renderDoc(
+        doc({
+          type: 'figure',
+          attrs: { src: 'https://cdn.example.com/a.png', align: 'wide', position: 'left' },
+        }),
+      );
+      expect(container.querySelector('figure')).toHaveAttribute('data-position', 'center');
+    });
+
     it('omits an empty caption element', () => {
       const { container } = renderDoc(
         doc({ type: 'figure', attrs: { src: 'https://cdn.example.com/a.png' }, content: [] }),

@@ -1,9 +1,8 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { ImageIcon, Upload } from 'lucide-react';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { CoverThumbImage, THUMB_SIZES_SM } from '@/components/ui/cover-image';
@@ -18,10 +17,7 @@ import {
   type MediaSearchItem,
 } from '@/lib/articles/composerConfig';
 import MediaLinkField from './MediaLinkField.client';
-import SeoPreview from './SeoPreview';
-import { slugify } from '@/utils/slugify';
 import { toLocalDateTimeInput } from '@/lib/articles/draft';
-import { resolveArticleSeo } from '@/lib/articles/locales';
 import type { ComposerDraft } from './useArticleDraft';
 
 const SELECT_CLASS =
@@ -37,6 +33,13 @@ type ComposerSidebarProps = {
   readonly onChange: (patch: Partial<ComposerDraft>) => void;
   readonly canWriteArticles: boolean;
   readonly canWriteReviews: boolean;
+  /**
+   * The meta fields and search preview of the language tab being edited
+   * (see `SearchEngineFields`); the sidebar only frames them.
+   */
+  readonly searchEngines: ReactNode;
+  /** Name of that language, shown next to the section title. */
+  readonly searchEnginesLanguage: string;
 };
 
 export default function ComposerSidebar({
@@ -44,6 +47,8 @@ export default function ComposerSidebar({
   onChange,
   canWriteArticles,
   canWriteReviews,
+  searchEngines,
+  searchEnginesLanguage,
 }: ComposerSidebarProps) {
   const coverInputRef = useRef<HTMLInputElement>(null);
   const [isUploadingCover, setIsUploadingCover] = useState(false);
@@ -308,46 +313,13 @@ export default function ComposerSidebar({
       </section>
 
       <section className="space-y-3 rounded-2xl border border-border bg-card p-4">
-        <h2 className={SECTION_TITLE_CLASS}>Search engines</h2>
-
-        <div className="space-y-1">
-          <label className={FIELD_LABEL_CLASS} htmlFor="composer-meta-title">
-            Meta title
-          </label>
-          <Input
-            id="composer-meta-title"
-            value={draft.metaTitle}
-            onChange={event => onChange({ metaTitle: event.target.value })}
-            placeholder={draft.title || 'Defaults to the article title'}
-          />
+        <div className="flex items-center justify-between gap-2">
+          <h2 className={SECTION_TITLE_CLASS}>Search engines</h2>
+          <span className="rounded-full border border-border px-2 py-0.5 text-[10px] text-muted-foreground">
+            {searchEnginesLanguage}
+          </span>
         </div>
-
-        <div className="space-y-1">
-          <label className={FIELD_LABEL_CLASS} htmlFor="composer-meta-description">
-            Meta description
-          </label>
-          <Textarea
-            id="composer-meta-description"
-            rows={3}
-            value={draft.metaDescription}
-            onChange={event => onChange({ metaDescription: event.target.value })}
-            placeholder={draft.description || 'Defaults to the article description'}
-          />
-          <SeoPreview
-            seo={resolveArticleSeo(
-              {
-                title: draft.title,
-                description: draft.description,
-                meta_title: draft.metaTitle,
-                meta_description: draft.metaDescription,
-              },
-              null,
-              'en',
-            )}
-            slug={slugify(draft.title)}
-            basePath={draft.type === 'review' ? '/review' : '/articles'}
-          />
-        </div>
+        {searchEngines}
       </section>
     </aside>
   );

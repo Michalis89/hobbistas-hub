@@ -1,6 +1,6 @@
 'use client';
 
-import { useEditor, EditorContent, ReactNodeViewRenderer } from '@tiptap/react';
+import { useEditor, useEditorState, EditorContent, ReactNodeViewRenderer } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import type { JSONContent } from '@tiptap/core';
 import Placeholder from '@tiptap/extension-placeholder';
@@ -25,13 +25,21 @@ import {
   Undo,
   Redo,
   Minus,
+  Trash2,
 } from 'lucide-react';
+import { NodeSelection } from '@tiptap/pm/state';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { buildArticleExtensions } from '@/lib/articles/schema';
 import { MediaCard } from '@/lib/articles/extensions/mediaCard';
 import MediaCardNodeView from './MediaCardNodeView.client';
-import { FIGURE_ALIGNMENTS, type FigureAlignment } from '@/lib/articles/extensions/figure';
+import {
+  FIGURE_ALIGNMENTS,
+  FIGURE_ALIGNMENT_LABELS,
+  FIGURE_POSITION_LABELS,
+  type FigureAlignment,
+  type FigurePosition,
+} from '@/lib/articles/extensions/figure';
 import type { ArticleCategory } from '@/types/database';
 import { SlashCommand, type SlashMenuState } from './slashCommand';
 import type { SlashItem } from './slashItems';
@@ -53,6 +61,8 @@ interface RichTextEditorProps {
    */
   readonly onChangeJson?: (json: JSONContent) => void;
   readonly placeholder?: string;
+  /** Accessible name of the writing area, for editors shown without a visible label. */
+  readonly ariaLabel?: string;
   /** Category searched when embedding a media card. */
   readonly mediaCategory?: ArticleCategory | '';
 }
@@ -86,12 +96,19 @@ const ToolbarButton = ({
 
 const ToolbarDivider = () => <div className="mx-1 h-6 w-px bg-border" />;
 
+const FIGURE_POSITION_ICONS: Record<FigurePosition, typeof AlignLeft> = {
+  left: AlignLeft,
+  center: AlignCenter,
+  right: AlignRight,
+};
+
 export default function RichTextEditor({
   label,
   value,
   onChange,
   onChangeJson,
   placeholder = 'Write the article content here...',
+  ariaLabel,
   mediaCategory = '',
 }: RichTextEditorProps) {
   // The drop/paste handlers are created with the editor, before the upload
@@ -135,6 +152,18 @@ export default function RichTextEditor({
     editorProps: {
       attributes: {
         class: 'prose prose-invert max-w-none min-h-[300px] p-4 outline-none focus:outline-none',
+        ...(ariaLabel ? { 'aria-label': ariaLabel } : {}),
+      },
+      // A figure's content is its caption, so a plain click on the image puts
+      // the caret in the caption and never selects the figure itself; the
+      // size controls in the bubble menu would then be unreachable. Clicking
+      // the image selects the whole figure instead.
+      handleClickOn: (view, _pos, node, nodePos, event) => {
+        if (node.type.name !== 'figure' || !(event.target instanceof HTMLImageElement)) {
+          return false;
+        }
+        view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, nodePos)));
+        return true;
       },
       handleDrop: (_view, event) => {
         const files = Array.from(event.dataTransfer?.files ?? []).filter(isEditorImageFile);
@@ -159,6 +188,44 @@ export default function RichTextEditor({
     onUpdate: ({ editor }) => {
       onChange?.(editor.getHTML());
       onChangeJson?.(editor.getJSON());
+    },
+  });
+
+  // TipTap v3 does not re-render this component on every transaction, so
+  // reading the active state during render returned whatever was true at the
+  // last render: after clicking an image the bubble menu still showed the text
+  // buttons, and toolbar buttons lagged behind the cursor. This subscribes to
+  // exactly the state the toolbars show and re-renders when it changes.
+  const ui = useEditorState({
+    editor,
+    selector: ({ editor: current }) => {
+      if (!current) {
+        return null;
+      }
+      const figure = current.getAttributes('figure');
+      return {
+        canUndo: current.can().undo(),
+        canRedo: current.can().redo(),
+        bold: current.isActive('bold'),
+        italic: current.isActive('italic'),
+        underline: current.isActive('underline'),
+        strike: current.isActive('strike'),
+        code: current.isActive('code'),
+        codeBlock: current.isActive('codeBlock'),
+        blockquote: current.isActive('blockquote'),
+        bulletList: current.isActive('bulletList'),
+        orderedList: current.isActive('orderedList'),
+        link: current.isActive('link'),
+        h1: current.isActive('heading', { level: 1 }),
+        h2: current.isActive('heading', { level: 2 }),
+        h3: current.isActive('heading', { level: 3 }),
+        alignLeft: current.isActive({ textAlign: 'left' }),
+        alignCenter: current.isActive({ textAlign: 'center' }),
+        alignRight: current.isActive({ textAlign: 'right' }),
+        figure: current.isActive('figure'),
+        figureAlign: figure.align as FigureAlignment | undefined,
+        figurePosition: figure.position as FigurePosition | undefined,
+      };
     },
   });
 
@@ -268,6 +335,11 @@ export default function RichTextEditor({
     [editor],
   );
 
+  const setFigurePosition = useCallback(
+    (position: FigurePosition) => editor?.chain().focus().setFigurePosition(position).run(),
+    [editor],
+  );
+
   const insertImageByUrl = useCallback(
     (url: string, alt: string) => {
       editor?.chain().focus().setFigure({ src: url, alt }).run();
@@ -318,50 +390,89 @@ export default function RichTextEditor({
         editor={editor}
         className="flex items-center gap-1 rounded-xl border border-border bg-card p-1 shadow-2xl"
       >
-        {editor.isActive('figure') ? (
-          FIGURE_ALIGNMENTS.map(align => (
+        {ui?.figure ? (
+          <>
+            {FIGURE_ALIGNMENTS.map(align => (
+              <Button
+                key={align}
+                type="button"
+                size="sm"
+                variant={ui?.figureAlign === align ? 'primary' : 'ghost'}
+                onClick={() => setFigureAlign(align)}
+                aria-pressed={ui?.figureAlign === align}
+              >
+                {FIGURE_ALIGNMENT_LABELS[align]}
+              </Button>
+            ))}
+            <ToolbarDivider />
+            {(Object.keys(FIGURE_POSITION_ICONS) as FigurePosition[]).map(position => {
+              const Icon = FIGURE_POSITION_ICONS[position];
+              const active = ui?.figurePosition === position;
+              return (
+                <Button
+                  key={position}
+                  type="button"
+                  size="sm"
+                  variant={active ? 'primary' : 'ghost'}
+                  title={FIGURE_POSITION_LABELS[position]}
+                  aria-label={FIGURE_POSITION_LABELS[position]}
+                  aria-pressed={active}
+                  onClick={() => setFigurePosition(position)}
+                >
+                  <Icon size={16} />
+                </Button>
+              );
+            })}
+            <ToolbarDivider />
             <Button
-              key={align}
               type="button"
               size="sm"
-              variant={editor.isActive('figure', { align }) ? 'primary' : 'ghost'}
-              onClick={() => setFigureAlign(align)}
-              className="capitalize"
+              variant="ghost"
+              title="Remove image"
+              aria-label="Remove image"
+              onClick={() =>
+                // The figure is either selected whole (image clicked) or holds
+                // the caret in its caption; both remove the whole figure.
+                editor.state.selection instanceof NodeSelection
+                  ? editor.chain().focus().deleteSelection().run()
+                  : editor.chain().focus().deleteNode('figure').run()
+              }
+              className="text-muted-foreground hover:text-destructive"
             >
-              {align}
+              <Trash2 size={16} />
             </Button>
-          ))
+          </>
         ) : (
           <>
             <ToolbarButton
               onClick={() => editor.chain().focus().toggleBold().run()}
-              isActive={editor.isActive('bold')}
+              isActive={!!ui?.bold}
               title="Bold"
             >
               <Bold size={16} />
             </ToolbarButton>
             <ToolbarButton
               onClick={() => editor.chain().focus().toggleItalic().run()}
-              isActive={editor.isActive('italic')}
+              isActive={!!ui?.italic}
               title="Italic"
             >
               <Italic size={16} />
             </ToolbarButton>
             <ToolbarButton
               onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
-              isActive={editor.isActive('heading', { level: 2 })}
+              isActive={!!ui?.h2}
               title="Heading"
             >
               <Heading2 size={16} />
             </ToolbarButton>
             <ToolbarButton
               onClick={() => editor.chain().focus().toggleBlockquote().run()}
-              isActive={editor.isActive('blockquote')}
+              isActive={!!ui?.blockquote}
               title="Quote"
             >
               <Quote size={16} />
             </ToolbarButton>
-            <ToolbarButton onClick={setLink} isActive={editor.isActive('link')} title="Link">
+            <ToolbarButton onClick={setLink} isActive={!!ui?.link} title="Link">
               <LinkIcon size={16} />
             </ToolbarButton>
           </>
@@ -369,17 +480,22 @@ export default function RichTextEditor({
       </BubbleMenu>
 
       <div className="rounded-xl border border-border bg-card">
-        <div className="flex flex-wrap items-center gap-1 border-b border-border bg-card p-2">
+        {/*
+          Sticks while the document scrolls, so inserting an image or a heading
+          never needs a trip back to the top. The host page sets
+          --editor-toolbar-top to the height of whatever is fixed above it.
+        */}
+        <div className="sticky top-[var(--editor-toolbar-top,4rem)] z-20 flex flex-wrap items-center gap-1 rounded-t-xl border-b border-border bg-card p-2">
           <ToolbarButton
             onClick={() => editor.chain().focus().undo().run()}
-            disabled={!editor.can().undo()}
+            disabled={!ui?.canUndo}
             title="Undo"
           >
             <Undo size={18} />
           </ToolbarButton>
           <ToolbarButton
             onClick={() => editor.chain().focus().redo().run()}
-            disabled={!editor.can().redo()}
+            disabled={!ui?.canRedo}
             title="Redo"
           >
             <Redo size={18} />
@@ -389,21 +505,21 @@ export default function RichTextEditor({
 
           <ToolbarButton
             onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
-            isActive={editor.isActive('heading', { level: 1 })}
+            isActive={!!ui?.h1}
             title="Heading 1"
           >
             <Heading1 size={18} />
           </ToolbarButton>
           <ToolbarButton
             onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
-            isActive={editor.isActive('heading', { level: 2 })}
+            isActive={!!ui?.h2}
             title="Heading 2"
           >
             <Heading2 size={18} />
           </ToolbarButton>
           <ToolbarButton
             onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
-            isActive={editor.isActive('heading', { level: 3 })}
+            isActive={!!ui?.h3}
             title="Heading 3"
           >
             <Heading3 size={18} />
@@ -413,35 +529,35 @@ export default function RichTextEditor({
 
           <ToolbarButton
             onClick={() => editor.chain().focus().toggleBold().run()}
-            isActive={editor.isActive('bold')}
+            isActive={!!ui?.bold}
             title="Bold (Ctrl+B)"
           >
             <Bold size={18} />
           </ToolbarButton>
           <ToolbarButton
             onClick={() => editor.chain().focus().toggleItalic().run()}
-            isActive={editor.isActive('italic')}
+            isActive={!!ui?.italic}
             title="Italic (Ctrl+I)"
           >
             <Italic size={18} />
           </ToolbarButton>
           <ToolbarButton
             onClick={() => editor.chain().focus().toggleUnderline().run()}
-            isActive={editor.isActive('underline')}
+            isActive={!!ui?.underline}
             title="Underline (Ctrl+U)"
           >
             <UnderlineIcon size={18} />
           </ToolbarButton>
           <ToolbarButton
             onClick={() => editor.chain().focus().toggleStrike().run()}
-            isActive={editor.isActive('strike')}
+            isActive={!!ui?.strike}
             title="Strikethrough"
           >
             <Strikethrough size={18} />
           </ToolbarButton>
           <ToolbarButton
             onClick={() => editor.chain().focus().toggleCode().run()}
-            isActive={editor.isActive('code')}
+            isActive={!!ui?.code}
             title="Inline code"
           >
             <Code size={18} />
@@ -451,28 +567,28 @@ export default function RichTextEditor({
 
           <ToolbarButton
             onClick={() => editor.chain().focus().toggleBulletList().run()}
-            isActive={editor.isActive('bulletList')}
+            isActive={!!ui?.bulletList}
             title="Bullet list"
           >
             <List size={18} />
           </ToolbarButton>
           <ToolbarButton
             onClick={() => editor.chain().focus().toggleOrderedList().run()}
-            isActive={editor.isActive('orderedList')}
+            isActive={!!ui?.orderedList}
             title="Numbered list"
           >
             <ListOrdered size={18} />
           </ToolbarButton>
           <ToolbarButton
             onClick={() => editor.chain().focus().toggleBlockquote().run()}
-            isActive={editor.isActive('blockquote')}
+            isActive={!!ui?.blockquote}
             title="Quote"
           >
             <Quote size={18} />
           </ToolbarButton>
           <ToolbarButton
             onClick={() => editor.chain().focus().toggleCodeBlock().run()}
-            isActive={editor.isActive('codeBlock')}
+            isActive={!!ui?.codeBlock}
             title="Code block"
           >
             <Code size={18} />
@@ -482,21 +598,21 @@ export default function RichTextEditor({
 
           <ToolbarButton
             onClick={() => editor.chain().focus().setTextAlign('left').run()}
-            isActive={editor.isActive({ textAlign: 'left' })}
+            isActive={!!ui?.alignLeft}
             title="Align left"
           >
             <AlignLeft size={18} />
           </ToolbarButton>
           <ToolbarButton
             onClick={() => editor.chain().focus().setTextAlign('center').run()}
-            isActive={editor.isActive({ textAlign: 'center' })}
+            isActive={!!ui?.alignCenter}
             title="Align center"
           >
             <AlignCenter size={18} />
           </ToolbarButton>
           <ToolbarButton
             onClick={() => editor.chain().focus().setTextAlign('right').run()}
-            isActive={editor.isActive({ textAlign: 'right' })}
+            isActive={!!ui?.alignRight}
             title="Align right"
           >
             <AlignRight size={18} />
@@ -504,7 +620,7 @@ export default function RichTextEditor({
 
           <ToolbarDivider />
 
-          <ToolbarButton onClick={setLink} isActive={editor.isActive('link')} title="Link">
+          <ToolbarButton onClick={setLink} isActive={!!ui?.link} title="Link">
             <LinkIcon size={18} />
           </ToolbarButton>
           <ImageInsertPopover

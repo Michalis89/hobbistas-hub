@@ -18,6 +18,13 @@ describe('sanitizeHtmlContent', () => {
       expect(out).toContain('data-align="wide"');
     });
 
+    it('keeps the figure position used for text wrapping', () => {
+      const out = sanitizeHtmlContent(
+        '<figure data-figure="" data-align="small" data-position="left"><img src="https://cdn.x/a.png" alt="a" /></figure>',
+      );
+      expect(out).toContain('data-position="left"');
+    });
+
     it('keeps text alignment on paragraphs and headings', () => {
       expect(sanitizeHtmlContent('<p style="text-align: center">mid</p>')).toBe(
         '<p style="text-align:center">mid</p>',

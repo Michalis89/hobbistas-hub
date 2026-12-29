@@ -550,6 +550,54 @@
     display: none;
   }
 
+  /* Narrower than the reading column, centred: for portrait art (cards,
+     covers, screenshots of a phone) that would otherwise fill the screen. */
+  .article-content figure[data-align='small'],
+  .ProseMirror figure[data-align='small'] {
+    max-width: min(100%, 18rem);
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  .article-content figure[data-align='medium'],
+  .ProseMirror figure[data-align='medium'] {
+    max-width: min(100%, 28rem);
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  /* Text wrapping, like Word: a small or medium figure set to the left or
+     right floats and the following paragraphs flow beside it. Only those two
+     sizes float (wider ones leave no room for text), and never on narrow
+     screens, where a column of text beside an image would be unreadable. */
+  @media (min-width: 640px) {
+    .article-content figure[data-position='left']:is([data-align='small'], [data-align='medium']),
+    .ProseMirror figure[data-position='left']:is([data-align='small'], [data-align='medium']) {
+      float: left;
+      width: 45%;
+      margin: 0.35rem 1.75rem 1rem 0;
+    }
+
+    .article-content figure[data-position='right']:is([data-align='small'], [data-align='medium']),
+    .ProseMirror figure[data-position='right']:is([data-align='small'], [data-align='medium']) {
+      float: right;
+      width: 45%;
+      margin: 0.35rem 0 1rem 1.75rem;
+    }
+
+    /* Headings start a new section below a floated figure, as in print. */
+    .article-content :is(h1, h2, h3),
+    .ProseMirror :is(h1, h2, h3) {
+      clear: both;
+    }
+  }
+
+  /* A float near the end must not hang out of the article or the editor. */
+  .article-content,
+  .ProseMirror {
+    display: flow-root;
+  }
+
   /* Break out of the reading measure for emphasis. The reading column is 76ch,
      so a wide figure reaches past it without touching the viewport edge. */
   .article-content figure[data-align='wide'],
