@@ -61,8 +61,9 @@ export const sanitizeHtmlContent = (html: string | null | undefined) => {
       h1: ['style'],
       h2: ['style'],
       h3: ['style'],
-      // Width variants for figures; the value is constrained below.
-      figure: ['data-figure', 'data-align'],
+      // Size and position of figures. Only known values have any styling, so
+      // anything else is inert.
+      figure: ['data-figure', 'data-align', 'data-position'],
     },
     allowedClasses: {},
     allowedStyles: {

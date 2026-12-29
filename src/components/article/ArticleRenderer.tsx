@@ -3,7 +3,7 @@ import { renderJSONContentToReactElement } from '@tiptap/static-renderer/json/re
 import { cn } from '@/lib/utils';
 import { ARTICLE_PROSE } from './typography';
 import { ARTICLE_TEXT_ALIGNMENTS } from '@/lib/articles/schema';
-import { FIGURE_ALIGNMENTS } from '@/lib/articles/extensions/figure';
+import { FIGURE_ALIGNMENTS, safeFigurePosition } from '@/lib/articles/extensions/figure';
 import MediaCardEmbed from './MediaCardEmbed.client';
 import { createHeadingIdFactory } from '@/lib/articles/headings';
 
@@ -139,7 +139,10 @@ function createArticleRenderer() {
       const hasCaption = (node.content ?? []).length > 0;
 
       return (
-        <figure data-align={safeAlign}>
+        <figure
+          data-align={safeAlign}
+          data-position={safeFigurePosition(attrString(node, 'position'), safeAlign)}
+        >
           {/* eslint-disable-next-line @next/next/no-img-element -- author images have no known dimensions */}
           <img
             src={src}
