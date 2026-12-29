@@ -67,7 +67,8 @@ export default function ResendVerificationCard() {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-3 text-left">
+    // POST so a submit before hydration never puts the email address in the URL.
+    <form method="post" onSubmit={handleSubmit} className="space-y-3 text-left">
       <AuthTextField
         id="resend-email"
         name="email"

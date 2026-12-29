@@ -61,7 +61,17 @@ export default function LoginForm() {
         title="Log in to Hobbistas"
         subtitle="Access your account"
       >
-        <form onSubmit={handleSubmit} className="space-y-5" suppressHydrationWarning>
+        {/*
+          method="post": a submit before hydration (slow first load, a blocked
+          or failed script) is a native submit. With the default GET it would
+          put the credentials in the URL, browser history and server logs.
+        */}
+        <form
+          method="post"
+          onSubmit={handleSubmit}
+          className="space-y-5"
+          suppressHydrationWarning
+        >
           <LoginStatusAlert alert={alert} isRedirecting={isRedirecting} />
 
           <UnverifiedEmailNotice

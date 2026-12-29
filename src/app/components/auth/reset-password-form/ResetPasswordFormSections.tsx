@@ -236,7 +236,8 @@ export function ResetPasswordCard({
           <CardContent className="space-y-5 px-6 pb-7 pt-5">
             <StatusAlerts error={error} success={success} />
 
-            <form onSubmit={onSubmit} className="space-y-4">
+            {/* POST so a submit before hydration never puts the password in the URL. */}
+            <form method="post" onSubmit={onSubmit} className="space-y-4">
               <PasswordField
                 id="new-password"
                 label="New password"
